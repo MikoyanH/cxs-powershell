@@ -1,11 +1,6 @@
 <#
 .SYNOPSIS
     Audits or applies Microsoft Defender ASR rules and Controlled Folder Access settings.
-
-.DESCRIPTION
-    Safe companion script for Windows Defender / Exploit Guard tutorials.
-    Defaults to read-only audit mode. Merges ASR rule updates without dropping existing
-    configured rules, and validates array lengths before calling Set-MpPreference.
 #>
 [CmdletBinding(SupportsShouldProcess = $true)]
 param (
@@ -22,10 +17,8 @@ param (
 
 Set-StrictMode -Version Latest
 
-$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
-$principal = New-Object Security.Principal.WindowsPrincipal($identity)
+$principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
 $isAdmin = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-
 if (-not $isAdmin) {
     Write-Warning "Run PowerShell as Administrator for full Defender status and changes."
 }
@@ -101,8 +94,7 @@ $asrReport = foreach ($guid in $asrCatalog.Keys) {
 Write-Host "=== Key ASR Rules ===" -ForegroundColor Cyan
 $asrReport | Format-Table -AutoSize
 
-$wantsChanges = ($Mode -ne 'Audit') -or $EnableCfa -or ($ProtectedFolders.Count -gt 0)
-if (-not $wantsChanges) {
+if ($Mode -eq 'Audit' -and -not $EnableCfa -and $ProtectedFolders.Count -eq 0) {
     return
 }
 
@@ -113,9 +105,8 @@ if (-not $isAdmin) {
 
 if ($Mode -in @('AuditRules', 'BlockRules')) {
     $targetActionCode = if ($Mode -eq 'AuditRules') { 2 } else { 1 }
-
-    # Merge with existing ASR rules so unrelated entries are preserved
     $merged = [ordered]@{}
+
     if ($hasPairedActions) {
         for ($i = 0; $i -lt $currentIds.Count; $i++) {
             $merged[[string]$currentIds[$i]] = [int]$currentActions[$i]
@@ -131,10 +122,7 @@ if ($Mode -in @('AuditRules', 'BlockRules')) {
 
     if ($PSCmdlet.ShouldProcess('Microsoft Defender ASR', "Set target rules to code $targetActionCode")) {
         try {
-            Set-MpPreference `
-                -AttackSurfaceReductionRules_Ids $mergedIds `
-                -AttackSurfaceReductionRules_Actions $mergedActions `
-                -ErrorAction Stop
+            Set-MpPreference -AttackSurfaceReductionRules_Ids $mergedIds -AttackSurfaceReductionRules_Actions $mergedActions -ErrorAction Stop
             Write-Host "[OK] Applied ASR rules (code: $targetActionCode)." -ForegroundColor Green
         }
         catch {
@@ -143,27 +131,23 @@ if ($Mode -in @('AuditRules', 'BlockRules')) {
     }
 }
 
-if ($EnableCfa) {
-    if ($PSCmdlet.ShouldProcess('Controlled Folder Access', 'Enable (1)')) {
-        try {
-            Set-MpPreference -EnableControlledFolderAccess 1 -ErrorAction Stop
-            Write-Host "[OK] Controlled Folder Access enabled." -ForegroundColor Green
-        }
-        catch {
-            Write-Warning "Failed to enable Controlled Folder Access: $($_.Exception.Message)"
-        }
+if ($EnableCfa -and $PSCmdlet.ShouldProcess('Controlled Folder Access', 'Enable (1)')) {
+    try {
+        Set-MpPreference -EnableControlledFolderAccess 1 -ErrorAction Stop
+        Write-Host "[OK] Controlled Folder Access enabled." -ForegroundColor Green
+    }
+    catch {
+        Write-Warning "Failed to enable Controlled Folder Access: $($_.Exception.Message)"
     }
 }
 
-if ($ProtectedFolders.Count -gt 0) {
-    $validFolders = @($ProtectedFolders | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
-    if ($validFolders.Count -gt 0 -and $PSCmdlet.ShouldProcess('Controlled Folder Access', "Add folders: $($validFolders -join ', ')")) {
-        try {
-            Add-MpPreference -ControlledFolderAccessProtectedFolders $validFolders -ErrorAction Stop
-            Write-Host "[OK] Added protected folders: $($validFolders -join ', ')" -ForegroundColor Green
-        }
-        catch {
-            Write-Warning "Failed to add protected folders: $($_.Exception.Message)"
-        }
+$validFolders = @($ProtectedFolders | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+if ($validFolders.Count -gt 0 -and $PSCmdlet.ShouldProcess('Controlled Folder Access', "Add folders: $($validFolders -join ', ')")) {
+    try {
+        Add-MpPreference -ControlledFolderAccessProtectedFolders $validFolders -ErrorAction Stop
+        Write-Host "[OK] Added protected folders: $($validFolders -join ', ')" -ForegroundColor Green
+    }
+    catch {
+        Write-Warning "Failed to add protected folders: $($_.Exception.Message)"
     }
 }
