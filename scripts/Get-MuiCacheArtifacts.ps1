@@ -1,23 +1,6 @@
 <#
 .SYNOPSIS
     Extracts MUICache forensic artifacts from the current user's registry hive.
-
-.DESCRIPTION
-    Reads HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache,
-    groups FriendlyAppName and ApplicationCompany entries by binary path, and outputs
-    structured objects. Supports exporting results to CSV or JSON for DFIR workflows.
-
-.PARAMETER GridView
-    Displays results in Out-GridView (Windows PowerShell 5.1 or ConsoleGuiTools).
-
-.PARAMETER ExportPath
-    Optional file path (.csv or .json) to save the extracted artifacts.
-
-.EXAMPLE
-    .\Get-MuiCacheArtifacts.ps1
-
-.EXAMPLE
-    .\Get-MuiCacheArtifacts.ps1 -ExportPath .\muicache_report.csv
 #>
 [CmdletBinding()]
 param (
@@ -34,6 +17,8 @@ param (
     })]
     [string]$ExportPath
 )
+
+Set-StrictMode -Version Latest
 
 $muiPath = 'HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache'
 
@@ -83,16 +68,16 @@ foreach ($prop in $properties) {
     $grouped[$binaryPath][$kind] = $value
 }
 
-$results = foreach ($entry in $grouped.GetEnumerator() | Sort-Object Name) {
+$results = @(foreach ($entry in ($grouped.GetEnumerator() | Sort-Object Name)) {
     [PSCustomObject]@{
         BinaryPath         = $entry.Value.BinaryPath
         FriendlyAppName    = $entry.Value.FriendlyAppName
         ApplicationCompany = $entry.Value.ApplicationCompany
         SourceKey          = 'HKCU\...\MuiCache'
     }
-}
+})
 
-if (-not $results) {
+if ($results.Count -eq 0) {
     Write-Information "No MUICache executable entries found." -InformationAction Continue
     return
 }
@@ -113,7 +98,7 @@ if ($GridView) {
         $results | Out-GridView -Title 'DFIR: MUICache Artifacts'
     }
     else {
-        Write-Warning "Out-GridView is not available in this PowerShell session. Falling back to console output."
+        Write-Warning "Out-GridView is not available in this PowerShell session. Showing console table."
         $results | Format-Table -AutoSize
     }
 }
